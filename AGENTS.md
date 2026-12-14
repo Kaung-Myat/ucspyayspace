@@ -11,13 +11,13 @@
 - **Rule:** Never hardcode `ponphaw.online` or `ucspyayspace.online` in application logic; always read `ROOT_DOMAIN` from environment bindings.
 
 ## 3. Monorepo & Cloudflare Stack (Wrangler CLI)
-- Deployment tool: `wrangler` CLI (`wrangler deploy`, `wrangler d1`, `wrangler kv`, `wrangler r2`, `wrangler secret`).
+- Deployment tool: `wrangler` CLI (`wrangler deploy`, `wrangler d1`, `wrangler kv`, `wrangler secret`).
 - `apps/edge-router`: Cloudflare Worker (TypeScript) handling `*.<ROOT_DOMAIN>/*` zero-redirect reverse proxying, KV caching, maintenance/suspended pages, and async D1 view analytics.
 - `apps/portal`: Next.js (App Router, TypeScript, Tailwind CSS) compiled via `@opennextjs/cloudflare` and deployed with `wrangler deploy`.
 - **Cloudflare Bindings (Shared across apps):**
   - `DB`: D1 Database (`ucspyayspace-db`)
   - `UCSPYAYSPACE_KV`: KV Namespace (`sub:<subdomain>` -> target origin URL)
-  - `ASSETS`: R2 Bucket (`ucspyayspace-assets`) for portfolio thumbnails
+- **Portfolio Thumbnails:** No R2 bucket is used. Store optional `thumbnail_url` in D1 (defaulting to automated live-site preview screenshots via `https://s0.wp.com/mshots/v1/<encoded_target_url>?w=800` or user-provided HTTPS image URLs).
 
 ## 4. Strict Engineering & Security Rules
 1. **Zero-Redirect Proxy:** `edge-router` must proxy requests to the student's target origin with `Host` rewritten to the target hostname and `redirect: 'manual'`, rewriting any `Location` redirect headers back to `<subdomain>.<ROOT_DOMAIN>`.
@@ -27,3 +27,6 @@
    - `ucspyayspace.kaungmratthu.site` -> route to `/admin/*` and enforce `role === 'admin'`.
    - `<ROOT_DOMAIN>` -> serve Landing (`/`, `/showcase`) and Student Console (`/dashboard/*`).
 5. **Non-Blocking Analytics:** Increment `total_views` and upsert `daily_analytics` inside `ctx.waitUntil()` in `edge-router` so proxy latency is never impacted. Ignore `/_next/*` and static file extensions.
+## 5. UI/UX & Design System Guidelines
+- **Aesthetic:** Clean, high-contrast dark developer platform aesthetic (inspired by Vercel, Linear, and Raycast) using deep zinc/slate backgrounds (`#09090b`, `#18181b`), subtle 1px borders (`border-zinc-800`), crisp typography, and electric cyan/emerald accents.
+- **Components:** Use clean status pills, monospace font (`font-mono`) for subdomains/URLs/analytics numbers, responsive sidebar navigation for Student Console & Admin Command Center, and clear empty/loading states.

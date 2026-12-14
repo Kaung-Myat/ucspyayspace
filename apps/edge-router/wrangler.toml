@@ -1,0 +1,36 @@
+name = "ucspyayspace-router"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Observability: structured logs and traces for the proxy/analytics pipeline.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.01
+
+# Non-secret environment configuration. ROOT_DOMAIN must never be hardcoded
+# in application logic; it is read from env.ROOT_DOMAIN at runtime per
+# AGENTS.md §2.
+[vars]
+ROOT_DOMAIN = "ponphaw.online"
+
+# D1 binding — canonical source of truth for subdomains, users, and analytics.
+# Schema lives at the repo root in ./schema.sql.
+[[d1_databases]]
+binding = "DB"
+database_name = "ucspyayspace-db"
+database_id = "f67c066e-133c-4d7f-8051-5f538120773e"
+
+# KV binding — 1ms edge cache for `sub:<subdomain>` -> target origin lookups.
+# The portal mutates this whenever a subdomain is created/updated/suspended,
+# per AGENTS.md §4 rule 2 (cache invalidation).
+[[kv_namespaces]]
+binding = "UCSPYAYSPACE_KV"
+id = "daffae13fc734fe99787e1d52383e19c"
