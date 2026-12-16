@@ -123,9 +123,18 @@ function logError(message: string, err: unknown, fields: Record<string, unknown>
 function extractSubdomain(hostHeader: string | null, rootDomain: string): string | null {
   if (!hostHeader) return null;
   const root = rootDomain.toLowerCase();
-  // Strip an optional :port (we never proxy to a non-default port anyway).
-  const hostNoPort = hostHeader.toLowerCase().split(":")[0];
-  if (!hostNoPort || !hostNoPort.endsWith(`.${root}`)) return null;
+
+  // Reject anything that is not a plain DNS authority: no `user@host`, no
+  // IPv6 literals, no path/query, no non-ASCII. Only `a-z0-9.-` plus an
+  // optional `:port` is accepted, which we then strip explicitly rather than
+  // via `split(":")` (that breaks on IPv6 literals and userinfo).
+  const authority = hostHeader.trim().toLowerCase();
+  if (!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?$/.test(authority)) return null;
+  const colonIdx = authority.indexOf(":");
+  const hostNoPort = colonIdx === -1 ? authority : authority.slice(0, colonIdx);
+
+  // Must be strictly a subdomain of ROOT_DOMAIN (apex is portal-owned).
+  if (!hostNoPort.endsWith(`.${root}`)) return null;
   const sub = hostNoPort.slice(0, hostNoPort.length - root.length - 1);
   if (!sub || !SUBDOMAIN_PATTERN.test(sub)) return null;
   return sub;
@@ -139,11 +148,37 @@ function cacheKey(subdomain: string): string {
   return `sub:${subdomain}`;
 }
 
+/**
+ * Negative-cache sentinel. Stored with a short TTL so a scanner hammering
+ * random subdomains can't burn D1 reads, while newly-claimed subdomains still
+ * go live within a minute (portal also deletes the key on claim).
+ */
+const NEGATIVE_CACHE_TTL_SECONDS = 60;
+const NEGATIVE_CACHE_VALUE = JSON.stringify({ __notfound: true });
+
 interface CacheLookup {
   /** Resolved record, or null when nothing was found anywhere. */
   record: SubdomainRecord | null;
   /** True when the value came from KV (cache HIT). */
   cacheHit: boolean;
+}
+
+/**
+ * Fire-and-forget KV write. Never throws: `KV.put` can throw *synchronously*
+ * (e.g. binding missing / invalid key), and calling it inline inside
+ * `ctx.waitUntil(...)` would surface that as an unhandled rejection in the
+ * request path.
+ */
+function warmCache(env: Env, ctx: ExecutionContext, subdomain: string, value: string, ttl: number): void {
+  ctx.waitUntil(
+    (async () => {
+      try {
+        await env.UCSPYAYSPACE_KV.put(cacheKey(subdomain), value, { expirationTtl: ttl });
+      } catch (err) {
+        logError("kv_warm_failed", err, { subdomain });
+      }
+    })(),
+  );
 }
 
 /**
@@ -165,6 +200,8 @@ async function resolveSubdomain(
   }
 
   if (kvValue !== null && kvValue.length > 0) {
+    // Negative-cache hit: we already know this subdomain does not exist.
+    if (kvValue === NEGATIVE_CACHE_VALUE) return { record: null, cacheHit: true };
     // Cache HIT. Tolerate legacy entries that are just a target_url string.
     const parsed = parseCacheValue(kvValue);
     if (parsed) return { record: parsed, cacheHit: true };
@@ -174,28 +211,32 @@ async function resolveSubdomain(
 
   // 2. D1 fallback.
   let d1Row: SubdomainRecord | null = null;
+  let d1Ok = false;
   try {
     const row = await env.DB.prepare(
       "SELECT target_url, status FROM subdomains WHERE subdomain = ? LIMIT 1",
     )
       .bind(subdomain)
       .first<SubdomainRecord>();
+    d1Ok = true;
     if (row && typeof row.target_url === "string") {
       d1Row = { target_url: row.target_url, status: row.status ?? "active" };
     }
   } catch (err) {
+    // Transient D1 failure: do NOT negative-cache, or an outage would pin
+    // every subdomain as "missing" for the negative TTL.
     logError("d1_lookup_failed", err, { subdomain });
   }
 
   if (d1Row) {
     // Warm the KV cache in the background — never blocks the response.
-    const payload = JSON.stringify(d1Row);
-    ctx.waitUntil(
-      env.UCSPYAYSPACE_KV.put(cacheKey(subdomain), payload, {
-        expirationTtl: KV_CACHE_TTL_SECONDS,
-      }).catch((err) => logError("kv_warm_failed", err, { subdomain })),
-    );
+    warmCache(env, ctx, subdomain, JSON.stringify(d1Row), KV_CACHE_TTL_SECONDS);
     return { record: d1Row, cacheHit: false };
+  }
+
+  if (d1Ok) {
+    // Authoritative "no such subdomain" — short negative cache.
+    warmCache(env, ctx, subdomain, NEGATIVE_CACHE_VALUE, NEGATIVE_CACHE_TTL_SECONDS);
   }
 
   return { record: null, cacheHit: false };
@@ -207,7 +248,11 @@ function parseCacheValue(raw: string): SubdomainRecord | null {
     try {
       const obj = JSON.parse(raw) as Partial<SubdomainRecord>;
       if (typeof obj.target_url === "string") {
-        return { target_url: obj.target_url, status: obj.status ?? "active" };
+        // Normalize `null` (portal may serialize a SQL NULL) and unknown
+        // values back to "active" so an odd cache entry can't silently
+        // bypass the maintenance/suspended branches.
+        const status = typeof obj.status === "string" ? obj.status.toLowerCase() : "active";
+        return { target_url: obj.target_url, status };
       }
     } catch {
       return null;
@@ -374,7 +419,11 @@ function notFoundPage(rootDomain: string): Response {
 // Reverse proxy (zero-redirect)
 // -----------------------------------------------------------------------------
 
-function buildOutgoingHeaders(request: Request, targetOrigin: URL): Headers {
+function buildOutgoingHeaders(
+  request: Request,
+  targetOrigin: URL,
+  originalHost: string,
+): Headers {
   const outgoing = new Headers();
   request.headers.forEach((value, key) => {
     if (HOP_BY_HOP.has(key.toLowerCase())) return;
@@ -382,7 +431,12 @@ function buildOutgoingHeaders(request: Request, targetOrigin: URL): Headers {
   });
   // AGENTS.md §4 rule 1: rewrite `Host` so upstream sees its own hostname.
   outgoing.set("Host", targetOrigin.host);
-  outgoing.set("X-Forwarded-Host", targetOrigin.host);
+  // Forward the *original* visitor host (`<sub>.<ROOT_DOMAIN>`), which is what
+  // `X-Forwarded-Host` is for. `X-Forwarded-Proto` lets frameworks emit the
+  // correct scheme in absolute URLs. Both are overwritten (never trusted from
+  // the client) to prevent header spoofing.
+  outgoing.set("X-Forwarded-Host", originalHost);
+  outgoing.set("X-Forwarded-Proto", "https");
   return outgoing;
 }
 
@@ -436,9 +490,10 @@ async function proxyToOrigin(
 ): Promise<Response> {
   // `request.body` is streamed directly so we never buffer large uploads
   // (Workers runtime-patterns: stream request and response bodies).
+  // GET/HEAD must not carry a body (`Request` rejects it at runtime).
   const init: RequestInit = {
     method: request.method,
-    headers: buildOutgoingHeaders(request, targetOrigin),
+    headers: buildOutgoingHeaders(request, targetOrigin, `${subdomain}.${rootDomain}`),
     body: request.body,
     redirect: "manual",
   };
@@ -467,6 +522,8 @@ async function proxyToOrigin(
   responseHeaders.set("X-Edge-Router", "ucspyayspace");
   responseHeaders.set("X-Edge-Router-Cache", "bypass");
 
+  // Proxy the upstream status *as-is* — a 404/500 on the student's site must
+  // never be flattened to 200. Streaming the body through keeps memory flat.
   return new Response(upstream.body, {
     status,
     statusText: upstream.statusText,
@@ -478,7 +535,10 @@ async function proxyToOrigin(
 // View analytics (non-blocking, ignore `/_next/*` and static files)
 // -----------------------------------------------------------------------------
 
-function shouldTrackView(url: URL): boolean {
+function shouldTrackView(request: Request, url: URL): boolean {
+  // Only real page navigations count as views. API calls, form posts, and
+  // preflight requests are not "views" and would otherwise inflate counts.
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
   if (IGNORED_PATH_PREFIXES.some((p) => url.pathname.startsWith(p))) return false;
   const lastDot = url.pathname.lastIndexOf(".");
   // No extension at all (typical HTML route) → track.
@@ -491,6 +551,24 @@ function shouldTrackView(url: URL): boolean {
   return !STATIC_EXTENSIONS.has(ext);
 }
 
+/** Collapse a full referrer URL down to its origin (cheap top-referrer data). */
+function normalizeReferrer(request: Request, requestUrl: URL, rootDomain: string): string | null {
+  // Explicit campaign tag wins (`?ref=` / `?utm_source=`), then the Referer.
+  const refParam = requestUrl.searchParams.get("ref") ?? requestUrl.searchParams.get("utm_source");
+  if (refParam) return refParam.slice(0, 255);
+
+  const refererHeader = request.headers.get("Referer");
+  if (!refererHeader) return null;
+  try {
+    const ref = new URL(refererHeader);
+    // Internal navigation within the same student site isn't a referrer.
+    if (ref.hostname.toLowerCase().endsWith(`.${rootDomain}`)) return null;
+    return ref.origin.slice(0, 255);
+  } catch {
+    return null;
+  }
+}
+
 function todayUtcDateString(): string {
   // YYYY-MM-DD in UTC — matches the analytics rollup granularity.
   return new Date().toISOString().slice(0, 10);
@@ -499,35 +577,28 @@ function todayUtcDateString(): string {
 async function recordView(
   env: Env,
   subdomain: string,
-  requestUrl: URL,
+  referrer: string | null,
 ): Promise<void> {
   const date = todayUtcDateString();
   const analyticsId = `${subdomain}:${date}`;
-  const referrer = requestUrl.searchParams.get("ref") ?? null;
 
   try {
-    // Two independent writes. Cloudflare D1 doesn't support multi-statement
-    // transactions over `batch()` for this pattern, so we sequence them.
-    const totalResult = await env.DB.prepare(
-      "UPDATE subdomains SET total_views = COALESCE(total_views, 0) + 1 WHERE subdomain = ?",
-    )
-      .bind(subdomain)
-      .run();
-
-    // Only upsert daily_analytics when the subdomain exists (otherwise the
-    // UPDATE above matched zero rows and we'd record analytics for a deleted
-    // subdomain). This keeps daily counts consistent.
-    if ((totalResult.meta?.changes ?? 0) > 0) {
-      await env.DB.prepare(
+    // Both writes are one batch → a single D1 round trip, executed atomically.
+    // The daily upsert is guarded in SQL by `WHERE EXISTS`, so a deleted
+    // subdomain can never create orphan analytics rows.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE subdomains SET total_views = COALESCE(total_views, 0) + 1 WHERE subdomain = ?",
+      ).bind(subdomain),
+      env.DB.prepare(
         `INSERT INTO daily_analytics (id, subdomain, date, views, top_referrer)
-         VALUES (?, ?, ?, 1, ?)
+         SELECT ?, ?, ?, 1, ?
+         WHERE EXISTS (SELECT 1 FROM subdomains WHERE subdomain = ?)
          ON CONFLICT(id) DO UPDATE SET
            views = views + 1,
            top_referrer = COALESCE(excluded.top_referrer, daily_analytics.top_referrer)`,
-      )
-        .bind(analyticsId, subdomain, date, referrer)
-        .run();
-    }
+      ).bind(analyticsId, subdomain, date, referrer, subdomain),
+    ]);
   } catch (err) {
     // Analytics failures must never break the proxy. Just log them.
     logError("analytics_record_failed", err, { subdomain, date });
@@ -603,8 +674,9 @@ export default {
     // tracks both successful and failed proxies. The promise is bound to
     // `ctx.waitUntil` (never destructured — preserves `this` binding per
     // workers-best-practices).
-    if (shouldTrackView(url)) {
-      ctx.waitUntil(recordView(env, subdomain, url));
+    if (shouldTrackView(request, url)) {
+      const referrer = normalizeReferrer(request, url, rootDomain);
+      ctx.waitUntil(recordView(env, subdomain, referrer));
     }
 
     try {
