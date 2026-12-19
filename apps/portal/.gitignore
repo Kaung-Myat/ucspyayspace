@@ -1,0 +1,17 @@
+# Dependencies
+/node_modules
+
+# Next.js & OpenNext build outputs
+/.next/
+/out/
+/.open-next/
+/.wrangler/
+
+# Local secrets & logs
+.dev.vars
+.env*.local
+*.log
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts

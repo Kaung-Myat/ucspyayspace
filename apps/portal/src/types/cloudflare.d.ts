@@ -1,0 +1,20 @@
+import type { D1Database, Fetcher, KVNamespace } from "@cloudflare/workers-types";
+
+export interface PortalEnv {
+  DB: D1Database;
+  UCSPYAYSPACE_KV: KVNamespace;
+  ASSETS?: Fetcher;
+  ROOT_DOMAIN?: string;
+  ADMIN_HOST?: string;
+  ADMIN_EMAIL?: string;
+  AUTH_SECRET?: string;
+  AUTH_TRUST_HOST?: string;
+  AUTH_GOOGLE_ID?: string;
+  AUTH_GOOGLE_SECRET?: string;
+  AUTH_GITHUB_ID?: string;
+  AUTH_GITHUB_SECRET?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+}

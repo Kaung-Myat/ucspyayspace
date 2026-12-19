@@ -1,0 +1,35 @@
+name = "ucspyayspace-portal"
+main = ".open-next/worker.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
+[assets]
+binding = "ASSETS"
+directory = ".open-next/assets"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+# Non-secret environment configuration. ROOT_DOMAIN must never be hardcoded
+# in application logic; it is read from env.ROOT_DOMAIN at runtime per
+# AGENTS.md §2.
+[vars]
+ROOT_DOMAIN = "ucspyay.space"
+ADMIN_HOST = "admin.ucspyay.space"
+
+# D1 binding — canonical source of truth for users, subdomains, and analytics.
+# Schema lives at the repo root in ../../schema.sql.
+[[d1_databases]]
+binding = "DB"
+database_name = "ucspyayspace-db"
+database_id = "f67c066e-133c-4d7f-8051-5f538120773e"
+
+# KV binding — 1ms edge cache for `sub:<subdomain>` -> target origin lookups.
+# Portal updates or deletes keys whenever a subdomain changes.
+[[kv_namespaces]]
+binding = "UCSPYAYSPACE_KV"
+id = "daffae13fc734fe99787e1d52383e19c"

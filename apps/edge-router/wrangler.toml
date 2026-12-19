@@ -19,7 +19,7 @@ head_sampling_rate = 0.01
 # in application logic; it is read from env.ROOT_DOMAIN at runtime per
 # AGENTS.md §2.
 [vars]
-ROOT_DOMAIN = "ponphaw.online"
+ROOT_DOMAIN = "ucspyay.space"
 
 # D1 binding — canonical source of truth for subdomains, users, and analytics.
 # Schema lives at the repo root in ./schema.sql.
@@ -34,3 +34,7 @@ database_id = "f67c066e-133c-4d7f-8051-5f538120773e"
 [[kv_namespaces]]
 binding = "UCSPYAYSPACE_KV"
 id = "daffae13fc734fe99787e1d52383e19c"
+
+# Automated origin health check every 6 hours (Phase 5.3).
+[triggers]
+crons = ["0 */6 * * *"]

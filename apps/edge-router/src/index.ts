@@ -693,4 +693,70 @@ export default {
       });
     }
   },
+
+  /**
+   * Automated origin health check (every 6 hours via `[triggers] crons`).
+   * Pings each active subdomain's target_url and records `last_health_status`
+   * + `last_checked_at` in D1.
+   */
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runOriginHealthChecks(env));
+  },
 } satisfies ExportedHandler<Env>;
+
+async function pingOrigin(targetUrl: string): Promise<number> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    let res = await fetch(targetUrl, {
+      method: "HEAD",
+      redirect: "follow",
+      signal: controller.signal,
+      headers: { "User-Agent": "UCSPyaySpace-HealthCron/1.0" },
+    });
+    if (res.status === 405 || res.status === 403 || res.status === 501) {
+      res = await fetch(targetUrl, {
+        method: "GET",
+        redirect: "follow",
+        signal: controller.signal,
+        headers: { "User-Agent": "UCSPyaySpace-HealthCron/1.0" },
+      });
+    }
+    return res.status;
+  } catch {
+    return 0;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runOriginHealthChecks(env: Env): Promise<void> {
+  try {
+    const res = await env.DB.prepare(
+      "SELECT id, subdomain, target_url FROM subdomains WHERE status = 'active'",
+    ).all<{ id: string; subdomain: string; target_url: string }>();
+
+    const rows = res.results ?? [];
+    if (rows.length === 0) return;
+
+    const checkedAt = Math.floor(Date.now() / 1000);
+    const statements: D1PreparedStatement[] = [];
+
+    for (const row of rows) {
+      const status = await pingOrigin(row.target_url);
+      statements.push(
+        env.DB.prepare(
+          "UPDATE subdomains SET last_health_status = ?, last_checked_at = ? WHERE id = ?",
+        ).bind(status, checkedAt, row.id),
+      );
+      logInfo("cron_health_checked", {
+        subdomain: row.subdomain,
+        status,
+      });
+    }
+
+    await env.DB.batch(statements);
+  } catch (err) {
+    logError("cron_health_failed", err);
+  }
+}

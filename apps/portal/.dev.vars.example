@@ -1,0 +1,18 @@
+# Copy to .dev.vars for local development (`next dev` / `wrangler dev`).
+# In production, set these via `npx wrangler secret put <KEY>`.
+
+ROOT_DOMAIN=ucspyay.space
+ADMIN_HOST=admin.ucspyay.space
+ADMIN_EMAIL=you@example.com
+
+# Generate with: npx auth secret  (or openssl rand -base64 32)
+AUTH_SECRET=replace-with-random-secret
+AUTH_TRUST_HOST=true
+
+# Google OAuth (required for primary student/admin login)
+AUTH_GOOGLE_ID=
+AUTH_GOOGLE_SECRET=
+
+# GitHub OAuth (optional account linking)
+AUTH_GITHUB_ID=
+AUTH_GITHUB_SECRET=
