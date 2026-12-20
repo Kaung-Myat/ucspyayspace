@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS subdomains (
   id TEXT PRIMARY KEY,
   subdomain TEXT UNIQUE NOT NULL,        -- e.g., 'kaungmyatthu'
-  target_url TEXT NOT NULL,              -- e.g., 'https://kaungmyatthu.vercel.app'
+  target_url TEXT NOT NULL,              -- e.g., 'https://kaungmyatthu.vercel.app' (or 'builder://internal' when mode='builder')
+  mode TEXT DEFAULT 'proxy',             -- 'proxy' | 'builder'
   user_id TEXT NOT NULL,
   title TEXT,
   academic_year TEXT,                    -- '1st Year' | '2nd Year' | '3rd Year' | '4th Year' | 'Final Year' | 'Alumni'
@@ -24,6 +25,32 @@ CREATE TABLE IF NOT EXISTS subdomains (
   total_views INTEGER DEFAULT 0,
   created_at INTEGER DEFAULT (unixepoch()),
   updated_at INTEGER DEFAULT (unixepoch()),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS portfolios (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  subdomain_id TEXT UNIQUE,
+  template TEXT DEFAULT 'minimal-dark',  -- 'minimal-dark' | 'bento' | 'terminal'
+  nodes_json TEXT NOT NULL,              -- Visual node graph positions, types, and edges
+  content_json TEXT NOT NULL,            -- Structured portfolio content (profile, skills, projects, experience, education, contact)
+  is_published INTEGER DEFAULT 0,
+  updated_at INTEGER DEFAULT (unixepoch()),
+  created_at INTEGER DEFAULT (unixepoch()),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (subdomain_id) REFERENCES subdomains(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS media_assets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  r2_key TEXT UNIQUE NOT NULL,           -- e.g., 'portfolios/<user_id>/<uuid>.webp'
+  category TEXT NOT NULL,                -- 'avatar' | 'project' | 'thumbnail' | 'resume'
+  content_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  original_name TEXT,
+  created_at INTEGER DEFAULT (unixepoch()),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -43,6 +70,9 @@ CREATE TABLE IF NOT EXISTS reserved_keywords (
 
 CREATE INDEX IF NOT EXISTS idx_subdomains_name ON subdomains(subdomain);
 CREATE INDEX IF NOT EXISTS idx_subdomains_user ON subdomains(user_id);
+CREATE INDEX IF NOT EXISTS idx_portfolios_user ON portfolios(user_id);
+CREATE INDEX IF NOT EXISTS idx_portfolios_subdomain ON portfolios(subdomain_id);
+CREATE INDEX IF NOT EXISTS idx_media_user ON media_assets(user_id);
 CREATE INDEX IF NOT EXISTS idx_analytics_sub_date ON daily_analytics(subdomain, date);
 
 INSERT OR IGNORE INTO reserved_keywords (keyword, reason) VALUES

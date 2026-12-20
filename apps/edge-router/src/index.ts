@@ -85,11 +85,18 @@ const HOP_BY_HOP = new Set([
 // -----------------------------------------------------------------------------
 
 interface SubdomainRecord {
-  /** https://... target origin. */
+  /** https://... target origin (ignored when mode === 'builder'). */
   target_url: string;
   /** "active" | "maintenance" | "suspended". */
   status: string;
+  /** "proxy" | "builder". */
+  mode?: string;
 }
+
+type RouterEnv = Env & {
+  /** Service binding to ucspyayspace-portal for builder portfolios. */
+  PORTAL?: Fetcher;
+};
 
 // -----------------------------------------------------------------------------
 // Logging helpers (structured JSON for Workers Logs)
@@ -214,13 +221,17 @@ async function resolveSubdomain(
   let d1Ok = false;
   try {
     const row = await env.DB.prepare(
-      "SELECT target_url, status FROM subdomains WHERE subdomain = ? LIMIT 1",
+      "SELECT target_url, status, mode FROM subdomains WHERE subdomain = ? LIMIT 1",
     )
       .bind(subdomain)
       .first<SubdomainRecord>();
     d1Ok = true;
     if (row && typeof row.target_url === "string") {
-      d1Row = { target_url: row.target_url, status: row.status ?? "active" };
+      d1Row = {
+        target_url: row.target_url,
+        status: row.status ?? "active",
+        mode: row.mode === "builder" ? "builder" : "proxy",
+      };
     }
   } catch (err) {
     // Transient D1 failure: do NOT negative-cache, or an outage would pin
@@ -252,7 +263,8 @@ function parseCacheValue(raw: string): SubdomainRecord | null {
         // values back to "active" so an odd cache entry can't silently
         // bypass the maintenance/suspended branches.
         const status = typeof obj.status === "string" ? obj.status.toLowerCase() : "active";
-        return { target_url: obj.target_url, status };
+        const mode = obj.mode === "builder" ? "builder" : "proxy";
+        return { target_url: obj.target_url, status, mode };
       }
     } catch {
       return null;
@@ -261,7 +273,7 @@ function parseCacheValue(raw: string): SubdomainRecord | null {
   }
   // Legacy shape: bare target_url string.
   if (/^https?:\/\//.test(raw)) {
-    return { target_url: raw, status: "active" };
+    return { target_url: raw, status: "active", mode: "proxy" };
   }
   return null;
 }
@@ -610,7 +622,7 @@ async function recordView(
 // -----------------------------------------------------------------------------
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: RouterEnv, ctx: ExecutionContext): Promise<Response> {
     const rootDomain = (env.ROOT_DOMAIN ?? "").toLowerCase();
     if (!rootDomain) {
       logError("root_domain_unset", new Error("ROOT_DOMAIN binding missing"));
@@ -642,11 +654,81 @@ export default {
       return notFoundPage(rootDomain);
     }
 
-    logInfo("subdomain_resolved", { subdomain, status: record.status, cacheHit });
+    logInfo("subdomain_resolved", { subdomain, status: record.status, mode: record.mode ?? "proxy", cacheHit });
 
     // Status-based pages (rendered without touching the upstream origin).
     if (record.status === "maintenance") return maintenancePage(subdomain, rootDomain);
     if (record.status === "suspended") return suspendedPage(subdomain, rootDomain);
+
+    // Built-in Portfolio Builder mode: route directly via Cloudflare Service
+    // Binding `env.PORTAL` to avoid same-zone fetch 504 Gateway time-outs.
+    if (record.mode === "builder") {
+      const builderUrl = new URL(`https://${rootDomain}`);
+      const isAssetOrFramework =
+        url.pathname.startsWith("/_next/") ||
+        url.pathname.startsWith("/api/assets/") ||
+        url.pathname === "/api/portfolio/contact" ||
+        url.pathname === "/favicon.ico" ||
+        url.pathname === "/icon.svg" ||
+        url.pathname === "/logo.svg";
+
+      builderUrl.pathname = isAssetOrFramework
+        ? url.pathname
+        : `/p/${subdomain}`;
+      builderUrl.search = url.search;
+
+      if (shouldTrackView(request, url)) {
+        const referrer = normalizeReferrer(request, url, rootDomain);
+        ctx.waitUntil(recordView(env, subdomain, referrer));
+      }
+
+      try {
+        const outgoing = new Headers();
+        request.headers.forEach((value, key) => {
+          if (HOP_BY_HOP.has(key.toLowerCase())) return;
+          outgoing.set(key, value);
+        });
+        outgoing.set("Host", rootDomain);
+        outgoing.set("X-Forwarded-Host", rootDomain);
+        outgoing.set("X-Forwarded-Proto", "https");
+
+        const hasBody = request.method !== "GET" && request.method !== "HEAD";
+        const portalReq = new Request(builderUrl.toString(), {
+          method: request.method,
+          headers: outgoing,
+          body: hasBody ? request.body : undefined,
+          redirect: "manual",
+        });
+
+        const upstream = env.PORTAL
+          ? await env.PORTAL.fetch(portalReq)
+          : await fetch(portalReq);
+
+        const responseHeaders = new Headers(upstream.headers);
+        HOP_BY_HOP.forEach((h) => responseHeaders.delete(h));
+        responseHeaders.set("X-Edge-Router", "ucspyayspace-builder");
+        responseHeaders.set(
+          "X-Edge-Router-Transport",
+          env.PORTAL ? "service-binding" : "fetch",
+        );
+
+        return new Response(upstream.body, {
+          status: upstream.status,
+          statusText: upstream.statusText,
+          headers: responseHeaders,
+        });
+      } catch (err) {
+        logError("builder_proxy_failed", err, {
+          subdomain,
+          path: url.pathname,
+          hasServiceBinding: Boolean(env.PORTAL),
+        });
+        return new Response("Builder portfolio unreachable.", {
+          status: 502,
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        });
+      }
+    }
 
     // Defense-in-depth: refuse to proxy to a non-whitelisted origin even if a
     // bad entry somehow made it into KV/D1. The portal is the source of truth
@@ -733,7 +815,7 @@ async function pingOrigin(targetUrl: string): Promise<number> {
 async function runOriginHealthChecks(env: Env): Promise<void> {
   try {
     const res = await env.DB.prepare(
-      "SELECT id, subdomain, target_url FROM subdomains WHERE status = 'active'",
+      "SELECT id, subdomain, target_url FROM subdomains WHERE status = 'active' AND COALESCE(mode, 'proxy') != 'builder'",
     ).all<{ id: string; subdomain: string; target_url: string }>();
 
     const rows = res.results ?? [];

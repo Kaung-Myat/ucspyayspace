@@ -79,7 +79,7 @@ export function CollapsibleSidebarShell({
     <div className="flex min-h-screen bg-[#09090b] text-zinc-100">
       {/* Desktop collapsible sidebar */}
       <aside
-        className={`hidden shrink-0 flex-col overflow-hidden bg-[#09090b] transition-all duration-200 ease-out md:flex ${
+        className={`hidden shrink-0 flex-col overflow-hidden bg-[#09090b] transition-all duration-200 ease-out md:sticky md:top-0 md:flex md:h-screen ${
           isDesktopOpen
             ? `${widthClass} border-r border-zinc-800 opacity-100`
             : "w-0 border-r-0 opacity-0 pointer-events-none"
@@ -87,7 +87,7 @@ export function CollapsibleSidebarShell({
         aria-hidden={!isDesktopOpen}
       >
         <div
-          className={`flex h-full min-h-screen flex-col p-4 ${
+          className={`flex h-full flex-col overflow-y-auto p-4 ${
             widthClass === "md:w-64" ? "w-64" : "w-60"
           }`}
         >

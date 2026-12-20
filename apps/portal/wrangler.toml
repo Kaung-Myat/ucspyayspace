@@ -21,15 +21,20 @@ head_sampling_rate = 1
 ROOT_DOMAIN = "ucspyay.space"
 ADMIN_HOST = "admin.ucspyay.space"
 
-# D1 binding — canonical source of truth for users, subdomains, and analytics.
+# D1 binding — canonical source of truth for users, subdomains, portfolios, media, and analytics.
 # Schema lives at the repo root in ../../schema.sql.
 [[d1_databases]]
 binding = "DB"
 database_name = "ucspyayspace-db"
 database_id = "f67c066e-133c-4d7f-8051-5f538120773e"
 
-# KV binding — 1ms edge cache for `sub:<subdomain>` -> target origin lookups.
+# KV binding — 1ms edge cache for `sub:<subdomain>` -> target origin / builder mode lookups.
 # Portal updates or deletes keys whenever a subdomain changes.
 [[kv_namespaces]]
 binding = "UCSPYAYSPACE_KV"
 id = "daffae13fc734fe99787e1d52383e19c"
+
+# R2 binding — object storage for student avatars, project images, showcase thumbnails, and PDF resumes.
+[[r2_buckets]]
+binding = "UCSPYAYSPACE_ASSETS"
+bucket_name = "ucspyayspace-assets"

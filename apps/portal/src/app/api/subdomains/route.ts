@@ -11,6 +11,7 @@ import {
   isValidOptionalHttpsUrl,
   normalizeTechStack,
   verifyOriginHealth,
+  type SubdomainMode,
 } from "@/lib/subdomains";
 
 export const dynamic = "force-dynamic";
@@ -53,6 +54,7 @@ export async function POST(request: Request) {
     typeof body.subdomain === "string"
       ? body.subdomain.trim().toLowerCase()
       : "";
+  const mode: SubdomainMode = body.mode === "builder" ? "builder" : "proxy";
   const targetUrlRaw =
     typeof body.targetUrl === "string" ? body.targetUrl.trim() : "";
   const title =
@@ -98,7 +100,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!isAllowedOriginUrl(targetUrlRaw)) {
+  if (mode === "proxy" && !isAllowedOriginUrl(targetUrlRaw)) {
     return NextResponse.json(
       {
         error:
@@ -154,17 +156,26 @@ export async function POST(request: Request) {
       );
     }
 
-    // 4. Server-side live origin ping check
-    const health = await verifyOriginHealth(targetUrlRaw);
-    if (!health.ok) {
-      return NextResponse.json(
-        {
-          error:
-            health.error ??
-            `Target origin could not be verified (status ${health.status}).`,
-        },
-        { status: 422 },
-      );
+    // 4. For proxy mode, verify live origin health; builder mode skips ping check
+    const effectiveTargetUrl =
+      mode === "builder"
+        ? `https://builder.internal/${subdomain}`
+        : targetUrlRaw;
+
+    let healthStatus = 200;
+    if (mode === "proxy") {
+      const health = await verifyOriginHealth(targetUrlRaw);
+      if (!health.ok) {
+        return NextResponse.json(
+          {
+            error:
+              health.error ??
+              `Target origin could not be verified (status ${health.status}).`,
+          },
+          { status: 422 },
+        );
+      }
+      healthStatus = health.status;
     }
 
     const id = crypto.randomUUID();
@@ -173,22 +184,23 @@ export async function POST(request: Request) {
     await db
       .prepare(
         `INSERT INTO subdomains (
-           id, subdomain, target_url, user_id, title, academic_year,
+           id, subdomain, target_url, mode, user_id, title, academic_year,
            tech_stack, thumbnail_url, show_in_showcase, status,
            last_health_status, last_checked_at, total_views, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, 0, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, 0, ?, ?)`,
       )
       .bind(
         id,
         subdomain,
-        targetUrlRaw,
+        effectiveTargetUrl,
+        mode,
         session.user.id,
         title,
         academicYear,
         JSON.stringify(techStack),
         thumbnailUrl,
         showInShowcase,
-        health.status,
+        healthStatus,
         now,
         now,
         now,
@@ -197,8 +209,9 @@ export async function POST(request: Request) {
 
     // 5. Immediately sync KV cache so edge-router picks it up in <1s
     await syncSubdomainCache(subdomain, {
-      target_url: targetUrlRaw,
+      target_url: effectiveTargetUrl,
       status: "active",
+      mode,
     });
 
     const rootDomain = await getRootDomain();
@@ -206,10 +219,11 @@ export async function POST(request: Request) {
       {
         id,
         subdomain,
+        mode,
         fqdn: `${subdomain}.${rootDomain}`,
-        targetUrl: targetUrlRaw,
+        targetUrl: effectiveTargetUrl,
         status: "active",
-        lastHealthStatus: health.status,
+        lastHealthStatus: healthStatus,
       },
       { status: 201 },
     );

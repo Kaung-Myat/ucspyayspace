@@ -4,6 +4,22 @@ import { getRootDomain } from "@/lib/env";
 
 const SUBDOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])?$/;
 
+const NO_CACHE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
+  Pragma: "no-cache",
+  Expires: "0",
+};
+
+function jsonNoCache(body: unknown, init?: ResponseInit) {
+  return NextResponse.json(body, {
+    ...init,
+    headers: {
+      ...NO_CACHE_HEADERS,
+      ...(init?.headers ?? {}),
+    },
+  });
+}
+
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
@@ -13,7 +29,7 @@ export async function GET(request: Request) {
   const rootDomain = await getRootDomain();
 
   if (!subdomain) {
-    return NextResponse.json(
+    return jsonNoCache(
       {
         available: false,
         subdomain: "",
@@ -26,7 +42,7 @@ export async function GET(request: Request) {
   }
 
   if (subdomain.length < 3 || subdomain.length > 32) {
-    return NextResponse.json({
+    return jsonNoCache({
       available: false,
       subdomain,
       fqdn: `${subdomain}.${rootDomain}`,
@@ -36,7 +52,7 @@ export async function GET(request: Request) {
   }
 
   if (!SUBDOMAIN_REGEX.test(subdomain) || subdomain.includes("--")) {
-    return NextResponse.json({
+    return jsonNoCache({
       available: false,
       subdomain,
       fqdn: `${subdomain}.${rootDomain}`,
@@ -54,7 +70,7 @@ export async function GET(request: Request) {
       .first<{ keyword: string; reason: string | null }>();
 
     if (reserved) {
-      return NextResponse.json({
+      return jsonNoCache({
         available: false,
         subdomain,
         fqdn: `${subdomain}.${rootDomain}`,
@@ -71,7 +87,7 @@ export async function GET(request: Request) {
       .first<{ id: string }>();
 
     if (existing) {
-      return NextResponse.json({
+      return jsonNoCache({
         available: false,
         subdomain,
         fqdn: `${subdomain}.${rootDomain}`,
@@ -80,7 +96,7 @@ export async function GET(request: Request) {
       });
     }
 
-    return NextResponse.json({
+    return jsonNoCache({
       available: true,
       subdomain,
       fqdn: `${subdomain}.${rootDomain}`,
@@ -88,7 +104,7 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error("[api/subdomains/check] D1 error:", err);
-    return NextResponse.json(
+    return jsonNoCache(
       {
         available: false,
         subdomain,

@@ -5,6 +5,7 @@ const KV_CACHE_TTL_SECONDS = 3600;
 export interface CachedSubdomainEntry {
   target_url: string;
   status: "active" | "maintenance" | "suspended";
+  mode?: "proxy" | "builder";
 }
 
 function keyFor(subdomain: string): string {

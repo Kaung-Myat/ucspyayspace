@@ -37,7 +37,7 @@ export function SubdomainChecker({ rootDomain }: SubdomainCheckerProps) {
       try {
         const res = await fetch(
           `/api/subdomains/check?name=${encodeURIComponent(normalized)}`,
-          { signal: controller.signal },
+          { signal: controller.signal, cache: "no-store" },
         );
         const data = (await res.json()) as CheckResponse;
         setResult(data);

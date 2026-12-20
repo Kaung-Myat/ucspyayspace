@@ -3,6 +3,7 @@ import { ArrowRight, Globe, Layers, ShieldCheck, Zap } from "lucide-react";
 import { getRootDomain } from "@/lib/env";
 import { getPlatformStats } from "@/lib/showcase";
 import { SubdomainChecker } from "@/components/subdomain-checker";
+import { BuilderShowcase } from "@/components/builder-showcase";
 import {
   EdgeProxyVisualizer,
   InteractiveFaq,
@@ -191,6 +192,8 @@ export default async function LandingPage() {
             </div>
           </div>
         </section>
+
+        <BuilderShowcase rootDomain={rootDomain} />
 
         <section className="mt-20 grid gap-4 sm:grid-cols-3">
           <div className="rounded-lg border border-zinc-800 bg-[#18181b]/60 p-5">

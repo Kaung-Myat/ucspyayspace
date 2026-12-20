@@ -4,10 +4,13 @@ import { getThumbnailUrl } from "./utils";
 export const MAX_SUBDOMAINS_PER_USER = 3;
 export const SUBDOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])?$/;
 
+export type SubdomainMode = "proxy" | "builder";
+
 export interface SubdomainRecord {
   id: string;
   subdomain: string;
   targetUrl: string;
+  mode: SubdomainMode;
   userId: string;
   title: string;
   academicYear: string | null;
@@ -33,6 +36,7 @@ interface RawSubdomainRow {
   id: string;
   subdomain: string;
   target_url: string;
+  mode: string | null;
   user_id: string;
   title: string | null;
   academic_year: string | null;
@@ -87,11 +91,13 @@ function mapRow(row: RawSubdomainRow): SubdomainRecord {
     row.status === "maintenance" || row.status === "suspended"
       ? row.status
       : "active";
+  const mode: SubdomainMode = row.mode === "builder" ? "builder" : "proxy";
 
   return {
     id: row.id,
     subdomain: row.subdomain,
     targetUrl: row.target_url,
+    mode,
     userId: row.user_id,
     title: row.title?.trim() || row.subdomain,
     academicYear: row.academic_year,
@@ -112,7 +118,7 @@ export async function getUserSubdomains(userId: string): Promise<SubdomainRecord
   const db = await getDb();
   const res = await db
     .prepare(
-      `SELECT id, subdomain, target_url, user_id, title, academic_year,
+      `SELECT id, subdomain, target_url, mode, user_id, title, academic_year,
               tech_stack, thumbnail_url, show_in_showcase, status,
               last_health_status, last_checked_at, total_views, created_at, updated_at
        FROM subdomains
@@ -132,7 +138,7 @@ export async function getUserSubdomainById(
   const db = await getDb();
   const row = await db
     .prepare(
-      `SELECT id, subdomain, target_url, user_id, title, academic_year,
+      `SELECT id, subdomain, target_url, mode, user_id, title, academic_year,
               tech_stack, thumbnail_url, show_in_showcase, status,
               last_health_status, last_checked_at, total_views, created_at, updated_at
        FROM subdomains
@@ -197,7 +203,6 @@ export async function getUserAnalytics(
     });
   }
 
-  // Fill missing days so the chart timeline is continuous
   const series: DailyAnalyticsPoint[] = [];
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date(Date.now() - i * 86400 * 1000).toISOString().slice(0, 10);
@@ -212,10 +217,6 @@ export async function getUserAnalytics(
   return { series, referrers };
 }
 
-/**
- * Server-side origin ping check (HEAD with GET fallback for 405/403).
- * Never follows infinite redirects; times out after 7 seconds.
- */
 export async function verifyOriginHealth(
   targetUrl: string,
 ): Promise<{ ok: boolean; status: number; error?: string }> {
@@ -230,7 +231,6 @@ export async function verifyOriginHealth(
       headers: { "User-Agent": "UCSPyaySpace-OriginCheck/1.0" },
     });
 
-    // Some static hosts reject HEAD requests
     if (res.status === 405 || res.status === 403 || res.status === 501) {
       res = await fetch(targetUrl, {
         method: "GET",

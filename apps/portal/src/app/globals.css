@@ -33,3 +33,16 @@ body {
   color: var(--foreground);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .portfolio-theme-scope {
+    background: #ffffff !important;
+    color: #09090b !important;
+  }
+  .portfolio-theme-scope section {
+    break-inside: avoid;
+  }
+}

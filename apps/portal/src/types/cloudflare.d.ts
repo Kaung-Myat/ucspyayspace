@@ -1,8 +1,14 @@
-import type { D1Database, Fetcher, KVNamespace } from "@cloudflare/workers-types";
+import type {
+  D1Database,
+  Fetcher,
+  KVNamespace,
+  R2Bucket,
+} from "@cloudflare/workers-types";
 
 export interface PortalEnv {
   DB: D1Database;
   UCSPYAYSPACE_KV: KVNamespace;
+  UCSPYAYSPACE_ASSETS?: R2Bucket;
   ASSETS?: Fetcher;
   ROOT_DOMAIN?: string;
   ADMIN_HOST?: string;

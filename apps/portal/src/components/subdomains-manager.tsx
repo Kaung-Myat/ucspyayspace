@@ -6,11 +6,13 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   CheckCircle2,
+  Globe,
+  Layers,
   Loader2,
   Plus,
   XCircle,
 } from "lucide-react";
-import type { SubdomainRecord } from "@/lib/subdomains";
+import type { SubdomainMode, SubdomainRecord } from "@/lib/subdomains";
 import { CustomSelect } from "./custom-select";
 
 const ACADEMIC_YEAR_OPTIONS = [
@@ -37,6 +39,7 @@ export function SubdomainsManager({
 }: SubdomainsManagerProps) {
   const router = useRouter();
   const [items, setItems] = useState<SubdomainRecord[]>(initialItems);
+  const [mode, setMode] = useState<SubdomainMode>("builder");
   const [subdomain, setSubdomain] = useState(
     initialClaim.toLowerCase().replace(/[^a-z0-9-]/g, ""),
   );
@@ -48,7 +51,10 @@ export function SubdomainsManager({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [success, setSuccess] = useState<{
+    text: string;
+    mode: SubdomainMode;
+  } | null>(null);
 
   const quotaFull = items.length >= maxQuota;
 
@@ -63,8 +69,9 @@ export function SubdomainsManager({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          mode,
           subdomain: subdomain.trim().toLowerCase(),
-          targetUrl: targetUrl.trim(),
+          targetUrl: mode === "proxy" ? targetUrl.trim() : "",
           title: title.trim() || subdomain.trim().toLowerCase(),
           academicYear,
           techStack: techStackInput
@@ -78,6 +85,7 @@ export function SubdomainsManager({
       const data = (await res.json()) as {
         error?: string;
         fqdn?: string;
+        mode?: SubdomainMode;
         lastHealthStatus?: number;
       };
 
@@ -86,15 +94,19 @@ export function SubdomainsManager({
         return;
       }
 
-      setSuccess(
-        `${data.fqdn} is now live (origin HTTP ${data.lastHealthStatus ?? 200}). Edge KV cache synced.`,
-      );
+      const claimedMode = data.mode ?? mode;
+      setSuccess({
+        mode: claimedMode,
+        text:
+          claimedMode === "builder"
+            ? `${data.fqdn} is claimed and ready! Open the Visual Portfolio Builder to design and publish it.`
+            : `${data.fqdn} is now live (origin HTTP ${data.lastHealthStatus ?? 200}). Edge KV cache synced.`,
+      });
       setSubdomain("");
       setTargetUrl("");
       setTitle("");
       setTechStackInput("");
 
-      // Reload list from API so state matches D1 exactly
       const listRes = await fetch("/api/subdomains");
       if (listRes.ok) {
         const listData = (await listRes.json()) as { items: SubdomainRecord[] };
@@ -117,10 +129,7 @@ export function SubdomainsManager({
               Claim a new subdomain
             </h2>
             <p className="mt-0.5 text-xs text-zinc-400">
-              Whitelisted origins: <code className="font-mono text-zinc-300">*.vercel.app</code>,{" "}
-              <code className="font-mono text-zinc-300">*.netlify.app</code>,{" "}
-              <code className="font-mono text-zinc-300">*.github.io</code>,{" "}
-              <code className="font-mono text-zinc-300">*.pages.dev</code> (HTTPS).
+              Build directly on UCSPyaySpace or connect an existing Vercel, Netlify, GitHub Pages, or Cloudflare Pages site.
             </p>
           </div>
           <span className="rounded-full border border-zinc-800 bg-[#09090b] px-3 py-1 font-mono text-xs text-zinc-400">
@@ -128,8 +137,72 @@ export function SubdomainsManager({
           </span>
         </div>
 
-        <form onSubmit={handleClaim} className="mt-6 space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+        {/* 2-Path Mode Picker */}
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            disabled={quotaFull || submitting}
+            onClick={() => setMode("builder")}
+            className={`flex items-start gap-3 rounded-lg border p-3.5 text-left transition ${
+              mode === "builder"
+                ? "border-cyan-500/60 bg-cyan-500/10"
+                : "border-zinc-800 bg-[#09090b] hover:border-zinc-700"
+            }`}
+          >
+            <div
+              className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border ${
+                mode === "builder"
+                  ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-400"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-400"
+              }`}
+            >
+              <Layers className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-zinc-100">
+                Use Portfolio Builder
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                No external hosting needed. Drag &amp; drop blocks and publish straight to your subdomain.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={quotaFull || submitting}
+            onClick={() => setMode("proxy")}
+            className={`flex items-start gap-3 rounded-lg border p-3.5 text-left transition ${
+              mode === "proxy"
+                ? "border-cyan-500/60 bg-cyan-500/10"
+                : "border-zinc-800 bg-[#09090b] hover:border-zinc-700"
+            }`}
+          >
+            <div
+              className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border ${
+                mode === "proxy"
+                  ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-400"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-400"
+              }`}
+            >
+              <Globe className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-zinc-100">
+                Connect External Site
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                Zero-redirect proxy for <code className="font-mono">*.vercel.app</code>,{" "}
+                <code className="font-mono">*.netlify.app</code>,{" "}
+                <code className="font-mono">*.github.io</code>, or{" "}
+                <code className="font-mono">*.pages.dev</code>.
+              </p>
+            </div>
+          </button>
+        </div>
+
+        <form onSubmit={handleClaim} className="mt-5 space-y-4">
+          <div className={`grid gap-4 ${mode === "proxy" ? "sm:grid-cols-2" : "sm:grid-cols-1"}`}>
             <div>
               <label className="mb-1.5 block text-xs font-medium text-zinc-300">
                 Subdomain
@@ -154,20 +227,22 @@ export function SubdomainsManager({
               </div>
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                Target Origin URL (HTTPS)
-              </label>
-              <input
-                type="url"
-                required
-                disabled={quotaFull || submitting}
-                value={targetUrl}
-                onChange={(e) => setTargetUrl(e.target.value)}
-                placeholder="https://my-portfolio.vercel.app"
-                className="w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/60 focus:outline-none disabled:opacity-50"
-              />
-            </div>
+            {mode === "proxy" && (
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+                  Target Origin URL (HTTPS)
+                </label>
+                <input
+                  type="url"
+                  required
+                  disabled={quotaFull || submitting}
+                  value={targetUrl}
+                  onChange={(e) => setTargetUrl(e.target.value)}
+                  placeholder="https://my-portfolio.vercel.app"
+                  className="w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-500/60 focus:outline-none disabled:opacity-50"
+                />
+              </div>
+            )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-3">
@@ -233,15 +308,28 @@ export function SubdomainsManager({
           )}
 
           {success && (
-            <div className="flex items-start gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{success}</span>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-300">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{success.text}</span>
+              </div>
+              {success.mode === "builder" && (
+                <Link
+                  href="/dashboard/builder"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400"
+                >
+                  Open Builder
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
             </div>
           )}
 
-          <div className="flex items-center justify-between pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <p className="text-[11px] text-zinc-500">
-              Origin URL is ping-verified server-side before saving to D1 & KV.
+              {mode === "builder"
+                ? "Instant claim — no external hosting URL required. Syncs directly to Edge KV."
+                : "Origin URL is ping-verified server-side before saving to D1 & KV."}
             </p>
             <button
               type="submit"
@@ -251,12 +339,16 @@ export function SubdomainsManager({
               {submitting ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Verifying & claiming...
+                  {mode === "builder" ? "Claiming..." : "Verifying & claiming..."}
                 </>
               ) : (
                 <>
                   <Plus className="h-3.5 w-3.5" />
-                  {quotaFull ? "Quota reached" : "Verify & Claim"}
+                  {quotaFull
+                    ? "Quota reached"
+                    : mode === "builder"
+                      ? "Claim for Builder"
+                      : "Verify & Claim"}
                 </>
               )}
             </button>
@@ -270,7 +362,7 @@ export function SubdomainsManager({
         </h3>
         {items.length === 0 ? (
           <p className="rounded-lg border border-dashed border-zinc-800 px-4 py-8 text-center text-xs text-zinc-500">
-            You haven&apos;t claimed any subdomains yet. Use the wizard above to
+            You haven&apos;t claimed any subdomains yet. Use the form above to
             get started.
           </p>
         ) : (
@@ -281,7 +373,7 @@ export function SubdomainsManager({
                 className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <a
                       href={`https://${item.subdomain}.${rootDomain}`}
                       target="_blank"
@@ -291,6 +383,15 @@ export function SubdomainsManager({
                       {item.subdomain}.{rootDomain}
                       <ArrowUpRight className="h-3.5 w-3.5" />
                     </a>
+                    <span
+                      className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase ${
+                        item.mode === "builder"
+                          ? "border-cyan-500/30 bg-cyan-500/10 text-cyan-400"
+                          : "border-zinc-700 bg-zinc-900 text-zinc-300"
+                      }`}
+                    >
+                      {item.mode === "builder" ? "BUILDER" : "PROXY"}
+                    </span>
                     <span
                       className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase ${
                         item.status === "active"
@@ -304,16 +405,28 @@ export function SubdomainsManager({
                     </span>
                   </div>
                   <p className="mt-0.5 truncate font-mono text-xs text-zinc-500">
-                    {item.targetUrl} · HTTP {item.lastHealthStatus || "—"}
+                    {item.mode === "builder"
+                      ? "Hosted on UCSPyaySpace Visual Portfolio Builder"
+                      : `${item.targetUrl} · HTTP ${item.lastHealthStatus || "—"}`}
                   </p>
                 </div>
 
-                <Link
-                  href="/dashboard/settings"
-                  className="rounded border border-zinc-800 bg-[#09090b] px-3 py-1 text-xs text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
-                >
-                  Settings
-                </Link>
+                <div className="flex items-center gap-2">
+                  {item.mode === "builder" && (
+                    <Link
+                      href="/dashboard/builder"
+                      className="rounded border border-cyan-500/40 bg-cyan-500/10 px-3 py-1 text-xs font-medium text-cyan-400 transition hover:bg-cyan-500/20"
+                    >
+                      Edit in Builder
+                    </Link>
+                  )}
+                  <Link
+                    href="/dashboard/settings"
+                    className="rounded border border-zinc-800 bg-[#09090b] px-3 py-1 text-xs text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
+                  >
+                    Settings
+                  </Link>
+                </div>
               </div>
             ))}
           </div>

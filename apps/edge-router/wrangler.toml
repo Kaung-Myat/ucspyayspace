@@ -35,6 +35,12 @@ database_id = "f67c066e-133c-4d7f-8051-5f538120773e"
 binding = "UCSPYAYSPACE_KV"
 id = "daffae13fc734fe99787e1d52383e19c"
 
+# Service binding to ucspyayspace-portal for zero-hop internal routing of
+# `mode = "builder"` portfolios (prevents same-zone fetch 504 Gateway time-outs).
+[[services]]
+binding = "PORTAL"
+service = "ucspyayspace-portal"
+
 # Automated origin health check every 6 hours (Phase 5.3).
 [triggers]
 crons = ["0 */6 * * *"]

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Globe, LayoutDashboard, Settings } from "lucide-react";
+import { BarChart3, Globe, LayoutDashboard, Settings, Workflow } from "lucide-react";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard, exact: true },
   { href: "/dashboard/subdomains", label: "Subdomains", icon: Globe, exact: false },
+  { href: "/dashboard/builder", label: "Builder", icon: Workflow, exact: false },
   { href: "/dashboard/insights", label: "Insights", icon: BarChart3, exact: false },
   { href: "/dashboard/settings", label: "Settings", icon: Settings, exact: false },
 ] as const;
