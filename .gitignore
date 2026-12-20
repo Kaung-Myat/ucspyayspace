@@ -35,3 +35,7 @@ pnpm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Local promo video assets & Remotion project
+ucspyay-space.mp4
+apps/promo-video/
