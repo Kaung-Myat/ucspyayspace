@@ -1,0 +1,54 @@
+{
+  "name": "ucspyayspace-oauth",
+  "version": "0.1.0",
+  "description": "Zero-dependency OAuth 2.0 & OpenID Connect (OIDC) SDK for Sign in with UCSPyaySpace. Works on Node.js, Bun, Next.js, Express.js, and Cloudflare Workers.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./next": {
+      "types": "./dist/next.d.ts",
+      "import": "./dist/next.js"
+    },
+    "./express": {
+      "types": "./dist/express.d.ts",
+      "import": "./dist/express.js"
+    },
+    "./nextauth": {
+      "types": "./dist/nextauth.d.ts",
+      "import": "./dist/nextauth.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "ucspyay",
+    "ucspyayspace",
+    "oauth2",
+    "oidc",
+    "openid-connect",
+    "auth",
+    "pkce",
+    "nextjs",
+    "express",
+    "bun"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  }
+}

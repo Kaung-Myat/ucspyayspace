@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { getRootDomain } from "@/lib/env";
 import {
@@ -12,7 +13,10 @@ export const dynamic = "force-dynamic";
 
 export default async function BuilderPage() {
   const session = await auth();
-  const userId = session!.user.id;
+  if (!session?.user) {
+    redirect("/signin?callbackUrl=/dashboard/builder");
+  }
+  const userId = session.user.id;
 
   const [existing, subdomains, rootDomain] = await Promise.all([
     getPortfolioByUserId(userId),
@@ -35,9 +39,9 @@ export default async function BuilderPage() {
         template: "minimal-dark" as const,
         graph: DEFAULT_GRAPH,
         content: createDefaultContent({
-          name: session!.user.name,
-          email: session!.user.email,
-          avatarUrl: session!.user.image,
+          name: session.user.name,
+          email: session.user.email,
+          avatarUrl: session.user.image,
         }),
         isPublished: false,
       };

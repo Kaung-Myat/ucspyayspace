@@ -1,18 +1,23 @@
 # Dependencies
 node_modules/
+**/node_modules/
 
 # Build & runtime outputs
 .next/
 .open-next/
 out/
 dist/
+**/dist/
 .wrangler/
 **/.wrangler/
 
 # Secrets & local environment files
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
 .dev.vars
 **/.dev.vars
 !.dev.vars.example
@@ -39,3 +44,6 @@ Thumbs.db
 # Local promo video assets & Remotion project
 ucspyay-space.mp4
 apps/promo-video/
+
+# Local OAuth demo (contains local test credentials)
+examples/oauth-demo/

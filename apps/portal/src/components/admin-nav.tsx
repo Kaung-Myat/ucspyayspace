@@ -2,12 +2,28 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, KeyRound, Users } from "lucide-react";
+import {
+  Activity,
+  BarChart3,
+  ClipboardList,
+  HardDrive,
+  KeyRound,
+  Megaphone,
+  ShieldAlert,
+  Sparkles,
+  Users,
+} from "lucide-react";
 
 const ADMIN_NAV_ITEMS = [
   { href: "/admin", label: "Overview", icon: Activity, exact: true },
-  { href: "/admin/moderation", label: "Moderation", icon: Users, exact: false },
-  { href: "/admin/keywords", label: "Reserved Keywords", icon: KeyRound, exact: false },
+  { href: "/admin/users", label: "Users", icon: Users, exact: false },
+  { href: "/admin/insights", label: "Insights", icon: BarChart3, exact: false },
+  { href: "/admin/showcase", label: "Showcase & Ops", icon: Sparkles, exact: false },
+  { href: "/admin/moderation", label: "Moderation", icon: ShieldAlert, exact: false },
+  { href: "/admin/assets", label: "R2 Assets", icon: HardDrive, exact: false },
+  { href: "/admin/keywords", label: "Keywords", icon: KeyRound, exact: false },
+  { href: "/admin/audit", label: "Audit Log", icon: ClipboardList, exact: false },
+  { href: "/admin/announcements", label: "Announcements", icon: Megaphone, exact: false },
 ] as const;
 
 export function AdminNav() {

@@ -24,8 +24,15 @@ export async function getEnv(): Promise<Partial<PortalEnv>> {
       GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
       GITHUB_CLIENT_ID: process.env.GITHUB_CLIENT_ID,
       GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET,
+      RESEND_API_KEY: process.env.RESEND_API_KEY,
     };
   }
+}
+
+export async function getResendApiKey(): Promise<string | null> {
+  const env = await getEnv();
+  const key = (env.RESEND_API_KEY ?? process.env.RESEND_API_KEY ?? "").trim();
+  return key.length > 0 ? key : null;
 }
 
 export async function getRootDomain(): Promise<string> {

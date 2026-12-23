@@ -1,0 +1,15 @@
+name = "ucspyayspace-mail-worker"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+ROOT_DOMAIN = "ucspyay.space"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ucspyayspace-db"
+database_id = "f67c066e-133c-4d7f-8051-5f538120773e"
+
+[[r2_buckets]]
+binding = "UCSPYAYSPACE_ASSETS"
+bucket_name = "ucspyayspace-assets"
